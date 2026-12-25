@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IrisPick — HDR 实时可调的本地截图工作台</title>
+  <meta name="description" content="IrisPick 是面向 HDR→SDR 截图的本地工作台：在冻结画面上实时调整色调曲线，高自由度设置可按需权衡响应速度与资源占用，并提供本地 OCR、二维码识别、标注与悬浮贴图。免费开源，无账号，无遥测。">
+  <meta name="theme-color" content="#070c1b">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="IrisPick — HDR 实时可调的本地截图工作台">
+  <meta property="og:description" content="HDR→SDR 实时曲线、高自由度设置、快速响应与低资源占用；本地 OCR 与二维码识别、标注与悬浮贴图。">
+  <meta property="og:image" content="assets/img/og-card.png">
+  <link rel="icon" type="image/png" href="assets/img/favicon-32.png">
+  <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="ridgeSky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#10234c"/>
+        <stop offset="0.46" stop-color="#735783"/>
+        <stop offset="0.76" stop-color="#ef8f75"/>
+        <stop offset="1" stop-color="#ffd0a0"/>
+      </linearGradient>
+      <radialGradient id="ridgeSunGlow" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0" stop-color="#fff2d8" stop-opacity="0.95"/>
+        <stop offset="0.34" stop-color="#ffd9a6" stop-opacity="0.5"/>
+        <stop offset="1" stop-color="#ffb28a" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="ridgeSun" cx="0.42" cy="0.38" r="0.62">
+        <stop offset="0" stop-color="#fff9ea"/>
+        <stop offset="0.58" stop-color="#ffe1b7"/>
+        <stop offset="1" stop-color="#ffb48f"/>
+      </radialGradient>
+    </defs>
+
+    <symbol id="ridge-art" viewBox="0 0 800 420" preserveAspectRatio="xMidYMid slice">
+      <rect width="800" height="420" fill="url(#ridgeSky)"/>
+      <circle cx="586" cy="184" r="164" fill="url(#ridgeSunGlow)"/>
+      <circle cx="586" cy="184" r="46" fill="url(#ridgeSun)"/>
+      <path d="M0 228 Q116 208 248 224 T510 216 T800 232 L800 266 L0 266Z" fill="#ffc09c" opacity="0.34"/>
+      <path d="M0 240 Q180 226 360 237 T800 240" fill="none" stroke="#ffe0c2" stroke-width="1.4" opacity="0.34"/>
+      <path d="M0 276 L104 222 L196 258 L310 188 L410 252 L520 206 L624 260 L704 226 L800 200 L800 420 L0 420Z" fill="#665484"/>
+      <path d="M310 188 L336 204 L324 209 L350 231 L330 223 L319 245 L315 216 L294 217Z" fill="#f4c7b6" opacity="0.6"/>
+      <path d="M520 206 L546 224 L534 229 L558 248 L540 241 L530 258 L526 233 L508 234Z" fill="#f4c7b6" opacity="0.42"/>
+      <path d="M0 320 L128 256 L244 304 L354 236 L462 296 L574 258 L690 308 L800 262 L800 420 L0 420Z" fill="#393666"/>
+      <path d="M0 358 L116 318 L226 352 L344 296 L468 346 L586 312 L704 356 L800 326 L800 420 L0 420Z" fill="#1a2248"/>
+      <path d="M0 420 L0 382 Q190 362 372 384 T800 372 L800 420Z" fill="#0d1430"/>
+      <path d="M0 382 Q190 362 372 384 T800 372" fill="none" stroke="#7a6c9f" stroke-width="1.2" opacity="0.35"/>
+    </symbol>
+
+    <symbol id="i-select" viewBox="0 0 24 24"><path d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/></symbol>
+    <symbol id="i-mark" viewBox="0 0 24 24"><path d="M4 20l4.5-1 10-10a2.12 2.12 0 0 0-3-3l-10 10L4 20z"/><path d="M13.5 7.5l3 3"/></symbol>
+    <symbol id="i-ocr" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 9h8M8 12h8M8 15h5"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z"/></symbol>
+    <symbol id="i-hdr" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3.5 3.5H6.5L10 10 9 4z"/><path d="M12 13.5V20"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 20h14"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.3.1 2 1.3 2 1.3 1.1 1.9 2.9 1.4 3.6 1 .1-.8.4-1.4.8-1.7-2.6-.3-5.3-1.3-5.3-5.8 0-1.3.5-2.3 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.7 4.2 18.7 4.5 18.7 4.5c.6 1.7.2 2.9.1 3.2.8.9 1.2 1.9 1.2 3.2 0 4.5-2.7 5.5-5.3 5.8.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3z"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M4 4l16 16"/><path d="M8.5 6.6A5 5 0 0 1 17 10a3.5 3.5 0 0 1 2.5 5.6M17 18H7a4 4 0 0 1-.8-7.9"/></symbol>
+    <symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 5.5l7-1v7H3v-6zM11 4.3l10-1.4v8.6H11V4.3zM3 12.5h7v7l-7-1v-6zM11 12.5h10v8.6l-10-1.4v-7.2z"/></symbol>
+    <symbol id="i-apple" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M16.4 1.4c0 1.1-.5 2.3-1.2 3.1-.7.9-2 1.6-3 1.5-.1-1.1.4-2.3 1-3 .8-1 2.1-1.6 3.2-1.6zM20.5 17.1c-.5 1.2-.7 1.7-1.4 2.7-.9 1.4-2.2 3.2-3.7 3.2-1.4 0-1.8-.9-3.7-.9-1.9 0-2.3.9-3.7.9-1.6 0-2.8-1.6-3.7-3.1-2.5-4-2.8-8.7-1.2-11.2 1.1-1.8 2.8-2.8 4.5-2.8 1.7 0 2.7.9 4.1.9 1.3 0 2.1-.9 4.1-.9 1.5 0 3 .8 4.1 2.2-3.6 2-3 7.1.6 8z"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></symbol>
+    <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="15" rx="2"/><path d="M3 9h18"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l4.5-1 10-10a2.12 2.12 0 0 0-3-3l-10 10L4 20z"/><path d="M13.5 7.5l3 3M4 20l4-4"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7V3z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3.5 3.5L7 16M13 16h4"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.2 1.8c-.9.7-1.7 1.1-1.7 2.2"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.4-2.8 8.1-7 9.5C7.8 19.1 5 15.4 5 11V6l7-3z"/><path d="M9 12l2 2 4-4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M10 6H6a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M6 3l12 8-5 1.6L11 18 6 3z"/></symbol>
+    <symbol id="i-rectangle" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/></symbol>
+    <symbol id="i-ellipse" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="7"/></symbol>
+    <symbol id="i-spotlight" viewBox="0 0 24 24"><path d="M9 17h6M10 20h4M12 4a6 6 0 0 0-3 11.2V17h6v-1.8A6 6 0 0 0 12 4z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19L19 5M11 5h8v8"/></symbol>
+    <symbol id="i-polyline" viewBox="0 0 24 24"><path d="M4 17l5-6 4 3 7-9"/><circle cx="4" cy="17" r="1" fill="currentColor"/><circle cx="20" cy="5" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-highlight" viewBox="0 0 24 24"><path d="M5 19h6M9 17l9-9-2-2-9 9-1 3 3-1z"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
+    <symbol id="i-number" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 5l1-1v3M3.5 13c1-2 2.5 0 0 2.5H5"/></symbol>
+    <symbol id="i-mosaic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h5V4M9 9v5h5V9h5M14 14v5h-5M9 19v1"/></symbol>
+    <symbol id="i-blur" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" stroke-dasharray="2 3"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M8 19l-4-4a1.4 1.4 0 0 1 0-2l8-8a1.4 1.4 0 0 1 2 0l5 5a1.4 1.4 0 0 1 0 2l-8 7H8z"/><path d="M10 9l5 5"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5V4z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  </svg>
+
+  <header class="site-header">
+    <div class="container header__inner">
+      <a class="brand" href="#top" aria-label="IrisPick 首页">
+        <img src="assets/img/irispick-icon-64.png" alt="" width="34" height="34">
+        <span>IrisPick</span>
+      </a>
+
+      <nav class="site-nav" aria-label="主导航">
+        <a href="#features">功能</a>
+        <a href="#hdr">HDR</a>
+        <a href="#privacy">隐私</a>
+        <a href="#docs">文档</a>
+        <a href="#download">下载</a>
+      </nav>
+
+      <div class="header__actions">
+        <details class="nav-drawer">
+          <summary aria-label="打开导航菜单">
+            <svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg>
+          </summary>
+          <nav class="nav-drawer__menu" aria-label="移动端导航">
+            <a href="#features">功能</a>
+            <a href="#hdr">HDR</a>
+            <a href="#privacy">隐私</a>
+            <a href="#docs">文档</a>
+            <a href="#download">下载</a>
+          </nav>
+        </details>
+        <a class="lang-link" href="en/index.html" lang="en" hreflang="en">EN</a>
+        <a class="ghost-icon-link" href="https://github.com/ryans233/IrisPick" target="_blank" rel="noopener" aria-label="IrisPick 源代码（GitHub）">
+          <svg class="icon" aria-hidden="true"><use href="#i-github"></use></svg>
+        </a>
+        <a class="btn btn--primary btn--header" href="#download">下载</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="hero__rings" aria-hidden="true"></div>
+      <div class="container">
+        <div class="hero__top">
+          <div class="hero__copy">
+            <p class="hero__eyebrow">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span>Windows + macOS 26+</span>
+              <span class="sep" aria-hidden="true"></span>
+              <span>HDR→SDR 实时可调</span>
+              <span class="sep" aria-hidden="true"></span>
+              <span>MIT 开源</span>
+            </p>
+            <h1>HDR 进来，<br><span class="hero__accent">实时调好再截。</span></h1>
+            <p class="hero__lead">IrisPick 是以 HDR→SDR 实时曲线为核心的本地截图工作台：在冻结画面上边拖边看，7 项影调参数即时重映射。设置细到快捷键、工具样式、保存与性能策略，响应速度和资源占用由你权衡；本地 OCR、二维码识别、标注与悬浮贴图也在同一个覆盖层里。</p>
+            <div class="hero__actions">
+              <a class="btn btn--primary btn--lg" data-os-download href="https://github.com/ryans233/IrisPick/releases/latest" target="_blank" rel="noopener">
+                <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+                <span data-os-label>下载最新版</span>
+              </a>
+              <a class="btn btn--ghost btn--lg" href="#demo">
+                试用交互演示
+                <svg class="icon" aria-hidden="true"><use href="#i-arrow-down"></use></svg>
+              </a>
+              <a class="btn btn--text" href="https://github.com/ryans233/IrisPick" target="_blank" rel="noopener">
+                <svg class="icon" aria-hidden="true"><use href="#i-github"></use></svg>
+                GitHub
+              </a>
+            </div>
+            <p class="hero__fine">免费开源 · 无账号 · 无遥测 · 截图与文字不离开本机</p>
+          </div>
+
+          <aside class="hero__spec" aria-label="快速规格">
+            <div class="spec">
+              <span class="spec__label">CALL</span>
+              <div class="spec__value">
+                <div class="hotkey-row">
+                  <span class="keycap">F1</span><span class="spec__os">Windows</span>
+                  <span class="keycap">⌥⇧1</span><span class="spec__os">macOS</span>
+                </div>
+              </div>
+            </div>
+            <div class="spec">
+              <span class="spec__label">TONE</span>
+              <div class="spec__value">
+                <strong>HDR → SDR 实时曲线</strong>
+                <span>7 项参数 · 冻结画面即时重映射</span>
+              </div>
+            </div>
+            <div class="spec">
+              <span class="spec__label">TUNING</span>
+              <div class="spec__value">
+                <strong>高自由度设置</strong>
+                <span>快捷键 · 样式 · 保存 · 性能策略</span>
+              </div>
+            </div>
+            <div class="spec">
+              <span class="spec__label">LOCAL</span>
+              <div class="spec__value">
+                <strong>PP-OCRv6 small</strong>
+                <span>模型随发布包提供，离线可用</span>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <div class="demo reveal" id="demo" data-tool="select" data-view="overlay" data-ocr="off" aria-label="IrisPick 覆盖层交互演示">
+          <div class="demo__chrome">
+            <div class="demo__title">
+              <span class="demo__traffic" aria-hidden="true"><i></i><i></i><i></i></span>
+              <strong>IrisPick 覆盖层</strong>
+              <span class="demo__hint">按应用内交互模拟：图标工具栏、样式行、识别标记、浮动窗口与贴图</span>
+            </div>
+            <div class="demo__meta"><i aria-hidden="true"></i><span>FROZEN FRAME · 1920 × 1080</span></div>
+          </div>
+
+          <div class="screen" data-tool="select" data-view="overlay" data-ocr="off" data-has-selection="true" tabindex="0" aria-label="截图覆盖层模拟。拖动选区或四边手柄；工具栏可切换工具；点击二维码上的蓝色圆点查看识别结果；H 打开 HDR 曲线，O 试用 OCR，T 生成贴图。">
+            <div class="desktop" aria-hidden="true">
+              <div class="fake-window">
+                <div class="fake-top">
+                  <i></i><i></i><i></i>
+                  <span class="fake-top__title">Atlas — Field Notes</span>
+                  <span class="fake-top__search"></span>
+                </div>
+                <aside class="fake-side">
+                  <strong>Workspace</strong>
+                  <div class="fake-nav is-on">Field Notes</div>
+                  <div class="fake-nav">Inbox</div>
+                  <div class="fake-nav">Layouts</div>
+                  <div class="fake-nav">Archive</div>
+                  <strong>Collections</strong>
+                  <div class="fake-nav">Ridge light</div>
+                  <div class="fake-nav">Spring issue</div>
+                </aside>
+                <main class="fake-main">
+                  <div class="fake-main__head">
+                    <h4>Stories from the ridge</h4>
+                    <p>Seven frames from the first light walk.</p>
+                  </div>
+                  <div class="fake-cards">
+                    <div class="fake-tile fake-tile--art">
+                      <svg viewBox="0 0 800 420" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#ridge-art"></use></svg>
+                    </div>
+                    <div class="fake-tile">
+                      <span></span><span></span><span></span><span></span>
+                    </div>
+                  </div>
+                </main>
+              </div>
+            </div>
+
+            <div class="empty-hint" data-empty-hint hidden>
+              <span class="empty-hint__icon" aria-hidden="true"><svg class="icon"><use href="#i-select"></use></svg></span>
+              <strong>拖动框选要截取的区域</strong>
+              <span>与真实应用一致：没有选区时，覆盖层不会显示工具栏。</span>
+            </div>
+
+            <div class="selection" data-selection role="group" aria-label="截图选区，可拖动，四边手柄可缩放">
+              <span class="selection__label" data-selection-label>1114 × 713   (96, 128)</span>
+              <div class="selection__content" data-selection-content>
+                <div class="shot-art">
+                  <svg viewBox="0 0 800 420" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#ridge-art"></use></svg>
+                  <span class="shot-art__tag">HDR · 3.2 EV</span>
+                  <div class="shot-qr" aria-hidden="true">
+                    <img data-qr-source src="assets/img/qr-demo.svg" alt="" width="29" height="29">
+                    <span>TRAIL MAP</span>
+                  </div>
+                </div>
+                <div class="shot-copy">
+                  <p class="shot-kicker">FIELD NOTES <span>·</span> 07</p>
+                  <h3 class="shot-title ocr-line">光落在山脊上</h3>
+                  <p class="shot-body ocr-line">清晨五点四十分，我们沿着旧栈道向上。</p>
+                  <p class="shot-body ocr-line">第一束光越过云层，落在整片山脊上。</p>
+                </div>
+                <div class="ocr-layer" aria-hidden="true"></div>
+                <svg class="annotation-layer" data-anno-svg aria-hidden="true" preserveAspectRatio="none"></svg>
+                <div class="annotation-dom" data-anno-dom></div>
+                <div class="qr-layer" data-qr-layer></div>
+              </div>
+              <span class="handle handle--top" data-edge="top" role="separator" aria-label="调整上边缘"></span>
+              <span class="handle handle--bottom" data-edge="bottom" role="separator" aria-label="调整下边缘"></span>
+              <span class="handle handle--left" data-edge="left" role="separator" aria-label="调整左边缘"></span>
+              <span class="handle handle--right" data-edge="right" role="separator" aria-label="调整右边缘"></span>
+            </div>
+
+            <div class="new-selection" data-new-selection hidden></div>
+
+            <div class="overlay-toolbar" data-toolbar role="toolbar" aria-label="覆盖层工具栏" hidden>
+              <div class="toolbar__row" data-toolbar-row></div>
+              <div class="toolbar-style" data-style-row hidden></div>
+            </div>
+
+            <div class="tool-menu" data-tool-menu role="menu" hidden></div>
+            <section class="overlay-window hdr-window" data-window="hdr" aria-label="HDR 到 SDR 曲线" hidden></section>
+            <section class="overlay-window ocr-window" data-window="ocr" aria-label="OCR 识别结果" hidden></section>
+            <section class="overlay-window qr-window" data-window="qr" aria-label="二维码识别结果" hidden></section>
+            <div class="ocr-menu" data-ocr-menu role="menu" hidden></div>
+            <aside class="shortcut-hints" data-hints aria-label="快捷键提示" hidden></aside>
+            <div class="pin-stage" data-pin hidden></div>
+            <div class="overlay-closed" data-closed hidden></div>
+            <div class="toast" data-toast role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="demo__tour">
+            <div class="demo__tour-text">
+              <span class="tour__eyebrow" data-tour-eyebrow>正在试用</span>
+              <strong data-tour-title>选择工具（1）</strong>
+              <span data-tour-hint>拖动选区移动，拖四边手柄缩放；右键或角标可打开工具分组菜单。</span>
+            </div>
+            <div class="tour__steps" role="group" aria-label="快速试用">
+              <button type="button" class="tour-chip" data-tour="hdr">HDR 曲线</button>
+              <button type="button" class="tour-chip" data-tour="ocr">本地 OCR</button>
+              <button type="button" class="tour-chip" data-tour="qr">二维码识别</button>
+              <button type="button" class="tour-chip" data-tour="annotate">标注</button>
+              <button type="button" class="tour-chip" data-tour="pin">悬浮贴图</button>
+              <button type="button" class="tour-chip" data-tour="reset">重新开始</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--light features" id="features">
+      <div class="container">
+        <header class="section__head reveal">
+          <div>
+            <p class="eyebrow"><span class="eyebrow__rule" aria-hidden="true"></span>THE WORKBENCH</p>
+            <h2>HDR 实时可调，<br>其余按你的方式运行。</h2>
+          </div>
+          <p class="section__lead">把关键旋钮交到你手里：HDR→SDR 曲线在冻结画面上实时可见；快捷键、工具默认样式、保存与性能策略全部开放配置，让快速响应和低资源占用按你的习惯取舍。</p>
+        </header>
+
+        <div class="feature-grid">
+          <article class="feature feature--hdr feature--dark reveal">
+            <div class="feature__copy">
+              <div class="card-top">
+                <span class="icon-badge"><svg class="icon" aria-hidden="true"><use href="#i-hdr"></use></svg></span>
+                <span class="card-eyebrow">HDR → SDR · LIVE</span>
+              </div>
+              <h3>HDR 进来，<br>边拖边看再截。</h3>
+              <p>在冻结截图上实时重映射完整 HDR 范围：纸白、峰值、曝光、高光拐点与肩部、暗部趾部、对比度共 7 项参数。默认不改 SDR 内容，所有输出仍是 8-bit sRGB。</p>
+            </div>
+            <div class="range-figure range-figure--dark" aria-hidden="true">
+              <div class="range-figure__row"><span>纸白</span><div class="range-figure__bar" style="--fill: 31%"></div><span>203 nits</span></div>
+              <div class="range-figure__row"><span>峰值</span><div class="range-figure__bar" style="--fill: 22%"></div><span>1000 nits</span></div>
+              <div class="range-figure__row"><span>曝光</span><div class="range-figure__bar" style="--fill: 47%"></div><span>1.00×</span></div>
+              <div class="range-figure__row"><span>拐点</span><div class="range-figure__bar" style="--fill: 100%"></div><span>1.00</span></div>
+              <div class="range-figure__foot"><span>高光肩部 0.33</span><span>暗部趾部 0.00</span><span>对比度 0.00</span></div>
+            </div>
+            <div class="feature__tags" aria-hidden="true"><span>7 项实时参数</span><span>JSON 预设</span><span>输出 8-bit sRGB</span></div>
+          </article>
+
+          <article class="feature feature--custom reveal">
+            <div class="card-top">
+              <span class="icon-badge"><svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg></span>
+              <span class="card-eyebrow">YOUR SETUP</span>
+            </div>
+            <h3>默认好用，<br>细节全都能改。</h3>
+            <p>从覆盖层快捷键到每个工具的初始样式，再到保存模板、HDR 预设与渲染后端，全部开放为可导入、导出的 JSON。</p>
+            <ul class="custom-list">
+              <li><span class="custom-list__k">KEYS</span><div><strong>全局与覆盖层快捷键</strong><small>每个工具、每个动作都能改绑或清空</small></div></li>
+              <li><span class="custom-list__k">STYLE</span><div><strong>每个工具的默认样式</strong><small>颜色、线宽、字体、透明度、马赛克与橡皮擦</small></div></li>
+              <li><span class="custom-list__k">SAVE</span><div><strong>保存路径与输出策略</strong><small>文件名模板、PNG / JPEG / WebP / BMP / GIF、自动保存触发</small></div></li>
+              <li><span class="custom-list__k">SYS</span><div><strong>界面、后端与放大镜</strong><small>语言、启动项、D3D11 / wgpu、元素检测、取色格式、HDR 预设</small></div></li>
+            </ul>
+            <p class="custom-foot"><code>settings.json</code> 导入 / 导出 · <a href="https://github.com/ryans233/IrisPick/blob/main/docs/settings.md" target="_blank" rel="noopener">查看全部设置项 →</a></p>
+          </article>
+
+          <article class="feature feature--perf feature--dark reveal">
+            <div class="feature__copy">
+              <div class="card-top">
+                <span class="icon-badge"><svg class="icon" aria-hidden="true"><use href="#i-bolt"></use></svg></span>
+                <span class="card-eyebrow">RESPONSE vs. FOOTPRINT</span>
+              </div>
+              <h3>要快响应，<br>还是要低占用？</h3>
+              <p>默认 30 秒热窗口让下一次打开更快；把 <code>park_secs</code> 设为 0 就立即释放。热窗口结束后是否继续保留 GPU 设备 5 分钟，也能单独开关——快速响应与低资源占用由你权衡。</p>
+            </div>
+            <div class="perf-console" data-perf>
+              <div class="perf-presets" role="group" aria-label="性能预设">
+                <button type="button" class="perf-preset" data-perf-preset="low">省内存</button>
+                <button type="button" class="perf-preset is-active" data-perf-preset="balanced">平衡</button>
+                <button type="button" class="perf-preset" data-perf-preset="fast">快响应</button>
+              </div>
+              <label class="perf-range">
+                <span class="perf-range__head"><span>热窗口 <code>park_secs</code></span><output data-perf-park-out>30 s</output></span>
+                <input type="range" min="0" max="3600" step="10" value="30" data-perf-park aria-label="热窗口秒数 park_secs">
+              </label>
+              <div class="perf-toggles">
+                <label class="perf-check"><input type="checkbox" checked data-perf-gpu><span><strong>热窗口结束后保留 GPU 设备 5 分钟</strong><small>关掉后更早归还显存，冷启动会稍慢。</small></span></label>
+                <label class="perf-check"><input type="checkbox" checked data-perf-zerocopy><span><strong>共享纹理零拷贝捕获</strong><small>避免 CPU 读回；关闭会增加一次拷贝开销。</small></span></label>
+              </div>
+              <div class="perf-meters">
+                <div class="perf-meter">
+                  <div class="perf-meter__head"><span>下次打开</span><strong data-perf-latency-label>热状态</strong></div>
+                  <div class="perf-meter__bar"><i data-perf-latency style="--fill: 82%"></i></div>
+                </div>
+                <div class="perf-meter perf-meter--mem">
+                  <div class="perf-meter__head"><span>空闲占用</span><strong data-perf-mem-label>中等</strong></div>
+                  <div class="perf-meter__bar"><i data-perf-mem style="--fill: 60%"></i></div>
+                </div>
+              </div>
+              <p class="perf-note">3 秒后释放大纹理；热窗口到期后，剩余显存最多保留 5 分钟。全部可用 <code>settings.json</code> 或环境变量覆盖。</p>
+            </div>
+          </article>
+
+          <article class="feature feature--ocr reveal">
+            <div class="card-top">
+              <span class="icon-badge"><svg class="icon" aria-hidden="true"><use href="#i-ocr"></use></svg></span>
+              <span class="card-eyebrow">LOCAL OCR</span>
+            </div>
+            <h3>文字，直接从画面里选。</h3>
+            <p>PP-OCRv6 small 在 ONNX Runtime 上本地运行。拖动选字、双击选词、三击选行；右键复制，识别结果只留在本机。</p>
+            <div class="mini-ocr" aria-hidden="true">
+              <div class="mini-ocr__row">发布清单：周五前完成校对</div>
+              <div class="mini-ocr__row">Release checklist — v1.0</div>
+              <div class="mini-ocr__row">本地识别 · 0 次上传</div>
+              <div class="mini-ocr__foot"><span>PP-OCRv6 small</span><span>ONNX · CPU</span></div>
+            </div>
+          </article>
+
+          <article class="feature feature--pin reveal">
+            <div class="feature__copy">
+              <div class="card-top">
+                <span class="icon-badge"><svg class="icon" aria-hidden="true"><use href="#i-pin"></use></svg></span>
+                <span class="card-eyebrow">FLOATING PINS</span>
+              </div>
+              <h3>把参考，钉在最上层。</h3>
+              <p>选区、剪贴板图片或整段文字都能变成悬浮贴图。滚轮缩放、Ctrl + 滚轮调透明度；按 P 进入鼠标穿透，贴图不再挡住下面的窗口。</p>
+            </div>
+            <div class="pin-stack" aria-hidden="true">
+              <div class="pin-sheet pin-sheet--back"></div>
+              <div class="pin-sheet pin-sheet--mid"></div>
+              <div class="pin-sheet pin-sheet--front">
+                <div class="pin-sheet__bar"><span></span><span>PIN · 100%</span><span>T · P · L</span></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature feature--qr reveal">
+            <div class="card-top">
+              <span class="icon-badge"><svg class="icon" aria-hidden="true"><use href="#i-qr"></use></svg></span>
+              <span class="card-eyebrow">LOCAL QR</span>
+            </div>
+            <h3>看到二维码，<br>点一下就能复制。</h3>
+            <p>选区确认后，IrisPick 在工作线程中本地扫描二维码。解出的位置会点亮蓝色圆点，点击圆点打开内容并复制；一次识别到多个二维码时，还能一次复制全部。选区变化会自动重扫。</p>
+            <div class="qr-figure" aria-hidden="true">
+              <div class="qr-frame">
+                <img class="qr-code" src="assets/img/qr-demo.svg" alt="" width="29" height="29">
+                <span class="qr-dot"></span>
+                <span class="qr-tag">QR · 1</span>
+              </div>
+              <div class="qr-result">
+                <div class="qr-result__head"><span>QR code</span><small>ON-DEVICE</small></div>
+                <p class="qr-result__text">https://example.com/irispick-qr-test</p>
+                <div class="qr-result__foot"><span class="qr-result__copy">复制全部</span><span>1 个二维码</span></div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature feature--detect reveal">
+            <div class="card-top">
+              <span class="icon-badge"><svg class="icon" aria-hidden="true"><use href="#i-window"></use></svg></span>
+              <span class="card-eyebrow">ELEMENT DETECTION</span>
+            </div>
+            <h3>悬停，点一下，窗口到手。</h3>
+            <p>覆盖层自动识别鼠标下的窗口与 UI 控件。滚轮在父级、子级与整窗之间切换；macOS 需授予辅助功能权限。</p>
+            <div class="detect-figure" aria-hidden="true">
+              <div class="detect-box">
+                <span>保存更改</span>
+                <small>Button · 128 × 36</small>
+              </div>
+              <span class="detect-cursor"></span>
+            </div>
+          </article>
+
+          <article class="feature feature--mark reveal">
+            <div class="card-top">
+              <span class="icon-badge"><svg class="icon" aria-hidden="true"><use href="#i-pen"></use></svg></span>
+              <span class="card-eyebrow">ANNOTATION</span>
+            </div>
+            <h3>标注，也是一等公民。</h3>
+            <p>矩形、箭头、文本、序号、马赛克、模糊与橡皮擦等 13 种工具。提交后的标注仍可选中、移动、旋转、改样式，并支持完整撤销与重做。</p>
+            <div class="mark-strip" aria-hidden="true">
+              <span><i></i>7 种箭头样式</span>
+              <span><i></i>文本描边与自动换行</span>
+              <span><i></i>马赛克矩形 / 画笔</span>
+              <span><i></i>撤销与重做</span>
+              <span><i></i>放大镜与取色器</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section hdr" id="hdr">
+      <div class="container hdr__grid">
+        <div class="hdr__copy reveal">
+          <p class="eyebrow eyebrow--dark"><span class="eyebrow__rule" aria-hidden="true"></span>HDR → SDR</p>
+          <h2>HDR 进来，<br>sRGB 出去。<br><span>白色还是白色。</span></h2>
+          <p>在 HDR 显示器上捕获完整范围，再用一条曲线映射给覆盖层、剪贴板和导出文件。默认设置不改变 SDR 内容——桌面白仍是 <code>#FFFFFF</code>；所有输出都是 8-bit sRGB。</p>
+          <ul class="checklist">
+            <li>按 <kbd>H</kbd> 打开实时曲线面板，每一次拖动都重新映射冻结画面。</li>
+            <li>纸白、峰值、曝光、高光拐点与肩部、暗部趾部、对比度都可调，并可保存为 JSON 预设。</li>
+            <li>Windows 与 Apple Silicon Mac 支持 HDR 捕获；Intel Mac 使用 SDR，也可用 <code>IRISPICK_FORCE_SDR=1</code> 强制关闭。</li>
+          </ul>
+          <a class="link-arrow link-arrow--light" href="https://github.com/ryans233/IrisPick/blob/main/docs/usage.md#hdr-and-the-tone-curve" target="_blank" rel="noopener">
+            查看 HDR 曲线与参数
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+          </a>
+        </div>
+
+        <div class="hdr__visual reveal">
+          <div class="curve-card">
+            <div class="curve-card__head">
+              <span>HDR → SDR · TONE CURVE</span>
+              <span class="tag tag--ok"><i aria-hidden="true"></i>LIVE</span>
+            </div>
+            <svg class="tone-svg" viewBox="0 0 520 320" role="img" aria-label="HDR 到 SDR 的色调映射曲线示意：暗部抬起，高光在肩部平滑压缩，输出落在标准 sRGB 范围内。">
+              <defs>
+                <linearGradient id="curveFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#57b9f6" stop-opacity="0.3"/>
+                  <stop offset="1" stop-color="#57b9f6" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              <g class="tone-grid">
+                <line x1="56" y1="40" x2="488" y2="40"/>
+                <line x1="56" y1="98" x2="488" y2="98"/>
+                <line x1="56" y1="156" x2="488" y2="156"/>
+                <line x1="56" y1="214" x2="488" y2="214"/>
+                <line x1="56" y1="272" x2="488" y2="272"/>
+                <line x1="164" y1="40" x2="164" y2="272"/>
+                <line x1="272" y1="40" x2="272" y2="272"/>
+                <line x1="380" y1="40" x2="380" y2="272"/>
+                <line x1="488" y1="40" x2="488" y2="272"/>
+                <line x1="56" y1="40" x2="56" y2="272"/>
+              </g>
+              <line class="tone-axis" x1="56" y1="272" x2="488" y2="272"/>
+              <line class="tone-axis" x1="56" y1="272" x2="56" y2="40"/>
+              <line class="tone-ref" x1="56" y1="272" x2="488" y2="40"/>
+              <path class="tone-fill" d="M56 272 C 112 244 164 208 218 162 C 278 112 342 78 408 66 C 438 61 464 58 488 56 L488 272 Z"/>
+              <path class="tone-curve" d="M56 272 C 112 244 164 208 218 162 C 278 112 342 78 408 66 C 438 61 464 58 488 56"/>
+              <circle class="tone-marker" cx="400" cy="67" r="5"/>
+              <circle class="tone-marker" cx="92" cy="248" r="5"/>
+              <text class="tone-label tone-label--accent" x="300" y="124">高光肩部 · SHOULDER</text>
+              <text class="tone-label" x="104" y="266">暗部趾部 · TOE</text>
+              <text class="tone-label" x="352" y="32">SDR 白 · 203 nits</text>
+              <text class="tone-label" x="56" y="296">0.0</text>
+              <text class="tone-label" x="264" y="296">0.5</text>
+              <text class="tone-label" x="444" y="296">1.0</text>
+              <text class="tone-label" x="8" y="276">0.0</text>
+              <text class="tone-label" x="8" y="44">1.0</text>
+            </svg>
+            <div class="curve-card__legend">
+              <span><i class="legend-line" aria-hidden="true"></i>映射曲线</span>
+              <span><i class="legend-line legend-line--dash" aria-hidden="true"></i>线性参考</span>
+              <span>输出固定为 8-bit sRGB</span>
+            </div>
+          </div>
+          <div class="hdr__chips">
+            <div><strong>80–1000</strong><span>纸白 nits（设置页范围）</span></div>
+            <div><strong>0.05–8.0</strong><span>曝光增益</span></div>
+            <div><strong>−1.0 … +1.0</strong><span>对比度 S-curve</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--light privacy" id="privacy">
+      <div class="container privacy__grid">
+        <div class="privacy__copy reveal">
+          <p class="eyebrow"><span class="eyebrow__rule" aria-hidden="true"></span>ON-DEVICE</p>
+          <h2>你的截图，<br>没有离开这台电脑。</h2>
+          <p>采集、标注、OCR 与二维码解码全部在本机完成。没有账号，没有遥测，也没有隐藏的上传。</p>
+          <ul class="ticklist">
+            <li><strong>0 次上传</strong> 截图、选区与识别文本只留在本机。</li>
+            <li><strong>0 个账号</strong> 不需要登录，也不需要联网激活。</li>
+            <li><strong>MIT 开源</strong> 每一行代码都可以在 GitHub 上检查、构建和修改。</li>
+          </ul>
+          <p class="privacy__fine">仓库唯一的网络访问，是源码构建时下载 OCR 模型的脚本。</p>
+        </div>
+
+        <div class="boundary reveal" aria-label="本地数据边界示意">
+          <div class="boundary__head">
+            <span class="boundary__lock"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg></span>
+            <div>
+              <strong>本机边界</strong>
+              <span>THIS DEVICE</span>
+            </div>
+            <span class="tag tag--ok"><i aria-hidden="true"></i>LOCAL</span>
+          </div>
+
+          <div class="pipeline">
+            <div class="pipe">
+              <span class="pipe__icon">1</span>
+              <strong>屏幕捕获</strong>
+              <span>GPU 共享纹理</span>
+            </div>
+            <span class="pipe__line" aria-hidden="true"></span>
+            <div class="pipe">
+              <span class="pipe__icon">2</span>
+              <strong>覆盖层</strong>
+              <span>标注 · HDR</span>
+            </div>
+            <span class="pipe__line" aria-hidden="true"></span>
+            <div class="pipe">
+              <span class="pipe__icon">3</span>
+              <strong>本地 OCR · 二维码</strong>
+              <span>ONNX · CPU</span>
+            </div>
+            <span class="pipe__line" aria-hidden="true"></span>
+            <div class="pipe">
+              <span class="pipe__icon">4</span>
+              <strong>输出</strong>
+              <span>剪贴板 · 文件 · 贴图</span>
+            </div>
+          </div>
+
+          <div class="boundary__outside">
+            <span class="outside__line" aria-hidden="true"></span>
+            <span class="outside__cloud">
+              <svg class="icon" aria-hidden="true"><use href="#i-cloud-off"></use></svg>
+              无网络上传
+            </span>
+            <span class="outside__line" aria-hidden="true"></span>
+          </div>
+
+          <div class="boundary__foot">
+            <span><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>无需账号</span>
+            <span><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>无遥测</span>
+            <span><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>离线可用</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--light docs" id="docs">
+      <div class="container">
+        <div class="docs__grid">
+          <div class="docs__intro reveal">
+            <p class="eyebrow"><span class="eyebrow__rule" aria-hidden="true"></span>DOCS &amp; FAQ</p>
+            <h2>需要细节时，<br>文档就在旁边。</h2>
+            <p>热键、保存模板、OCR 模型、构建与渲染器——都写在仓库文档里。</p>
+          </div>
+          <div class="doc-links reveal">
+            <a class="doc-link" href="https://github.com/ryans233/IrisPick/blob/main/docs/usage.md" target="_blank" rel="noopener">
+              <span class="doc-link__icon"><svg class="icon" aria-hidden="true"><use href="#i-doc"></use></svg></span>
+              <div><strong>使用说明</strong><span>热键、覆盖层工具、OCR、二维码、曲线与贴图</span></div>
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+            </a>
+            <a class="doc-link" href="https://github.com/ryans233/IrisPick/blob/main/docs/settings.md" target="_blank" rel="noopener">
+              <span class="doc-link__icon"><svg class="icon" aria-hidden="true"><use href="#i-sliders"></use></svg></span>
+              <div><strong>设置</strong><span>全部设置项、保存模板与环境变量</span></div>
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+            </a>
+            <a class="doc-link" href="https://github.com/ryans233/IrisPick/blob/main/docs/building.md" target="_blank" rel="noopener">
+              <span class="doc-link__icon"><svg class="icon" aria-hidden="true"><use href="#i-terminal"></use></svg></span>
+              <div><strong>构建与打包</strong><span>源码构建、发布包与 macOS 权限</span></div>
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+            </a>
+            <a class="doc-link" href="https://github.com/ryans233/IrisPick/blob/main/docs/faq.md" target="_blank" rel="noopener">
+              <span class="doc-link__icon"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></span>
+              <div><strong>常见问题</strong><span>权限、HDR、渲染器与故障排除</span></div>
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+            </a>
+            <a class="doc-link" href="https://github.com/ryans233/IrisPick/blob/main/docs/architecture.md" target="_blank" rel="noopener">
+              <span class="doc-link__icon"><svg class="icon" aria-hidden="true"><use href="#i-layers"></use></svg></span>
+              <div><strong>架构</strong><span>模块边界、渲染器与 HDR 管线</span></div>
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+            </a>
+            <a class="doc-link" href="https://github.com/ryans233/IrisPick/blob/main/CREDIT.md" target="_blank" rel="noopener">
+              <span class="doc-link__icon"><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg></span>
+              <div><strong>致谢与许可</strong><span>第三方组件与 MIT 许可证</span></div>
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+            </a>
+          </div>
+        </div>
+
+        <div class="faq reveal">
+          <details open>
+            <summary>IrisPick 免费吗？</summary>
+            <p>免费，并以 MIT 许可证开源。第三方组件与 PaddleOCR 模型许可记录在仓库的 <code>CREDIT.md</code> 与随发布包提供的许可文件中。</p>
+          </details>
+          <details>
+            <summary>会把我截的图上传吗？</summary>
+            <p>不会。捕获、标注、OCR、二维码解码和导出都在本机完成；没有账号、遥测或网络上传。唯一的联网行为是源码构建时运行脚本下载 OCR 模型。</p>
+          </details>
+          <details>
+            <summary>HDR 曲线调整是实时的吗？</summary>
+            <p>是。按 <kbd>H</kbd> 打开 HDR → SDR 曲线面板后，拖动纸白、峰值、曝光、拐点、肩部、趾部或对比度，冻结画面会立即按同一条曲线重新映射；曲线可保存为 JSON 预设。默认参数保持 SDR 内容不变，输出仍为 8-bit sRGB。</p>
+          </details>
+          <details>
+            <summary>响应速度和资源占用能自己调吗？</summary>
+            <p>可以。关闭覆盖层后默认保留 30 秒热窗口（<code>park_secs</code>），3 秒后先释放大纹理；把它设为 0 可立即释放。热窗口到期后是否继续保留 GPU 设备 5 分钟，也由 <code>d3d11_keep_gpu</code> / <code>wgpu_keep_gpu</code> 单独控制。零拷贝捕获、渲染后端、快捷键、工具样式与保存策略同样可以配置。</p>
+          </details>
+          <details>
+            <summary>OCR 模型需要单独下载吗？</summary>
+            <p>不需要。发布包已内置 PP-OCRv6 small 模型。只有从源码构建时，才需要运行 <code>python scripts/fetch-ocr-models.py</code> 获取模型权重。</p>
+          </details>
+          <details>
+            <summary>macOS 需要哪些权限？</summary>
+            <p>屏幕录制权限用于截图；辅助功能权限用于窗口和控件检测。发布包为临时签名，首次打开可能需要在系统设置中确认；更新后若权限失效，可重新授予。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="section download" id="download">
+      <div class="download__rings" aria-hidden="true"></div>
+      <div class="container">
+        <div class="download__head">
+          <img src="assets/img/irispick-icon-512.png" alt="IrisPick 应用图标" width="68" height="68">
+          <p class="eyebrow eyebrow--dark"><span class="eyebrow__rule" aria-hidden="true"></span>GET IRISPICK</p>
+          <h2>现在，截一张试试。</h2>
+          <p>从 GitHub Releases 下载最新版。发布包已包含 OCR 模型，不需要 Rust 工具链，也不需要单独下载模型。</p>
+        </div>
+
+        <div class="download__cards">
+          <article class="dl-card reveal" data-platform="windows">
+            <div class="dl-card__top">
+              <span class="dl-os"><svg class="icon" aria-hidden="true"><use href="#i-windows"></use></svg></span>
+              <span class="tag">x64</span>
+            </div>
+            <h3>Windows 10 / 11</h3>
+            <p>解压后运行 <code>irispick.exe</code>，常驻系统托盘。按 <kbd>F1</kbd> 截取光标所在显示器。发布版使用 D3D11 渲染。</p>
+            <a class="btn btn--primary btn--full" href="https://github.com/ryans233/IrisPick/releases/latest" target="_blank" rel="noopener">
+              <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+              下载 Windows 版
+            </a>
+            <ul class="dl-notes">
+              <li><code>IrisPick-&lt;version&gt;-windows-x64.zip</code></li>
+              <li>解压即用，无需安装</li>
+              <li>内置 PP-OCRv6 small 模型</li>
+            </ul>
+          </article>
+
+          <article class="dl-card reveal" data-platform="macos">
+            <div class="dl-card__top">
+              <span class="dl-os"><svg class="icon" aria-hidden="true"><use href="#i-apple"></use></svg></span>
+              <span class="tag">DMG</span>
+            </div>
+            <h3>macOS 26+</h3>
+            <p>打开磁盘映像，把 <code>IrisPick.app</code> 拖入应用程序。按 <kbd>⌥⇧1</kbd> 截图。首次截图需要屏幕录制权限；窗口检测需要辅助功能权限。</p>
+            <a class="btn btn--primary btn--full" href="https://github.com/ryans233/IrisPick/releases/latest" target="_blank" rel="noopener">
+              <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>
+              下载 macOS 版
+            </a>
+            <ul class="dl-notes">
+              <li><code>IrisPick-&lt;version&gt;-macos-*.dmg</code></li>
+              <li>发布版为临时签名，首次打开可能需确认</li>
+              <li>内置 PP-OCRv6 small 模型</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="download__foot reveal">
+          <a class="link-arrow link-arrow--light" href="https://github.com/ryans233/IrisPick/releases" target="_blank" rel="noopener">
+            查看全部版本与更新日志
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+          </a>
+          <a class="link-arrow link-arrow--light" href="https://github.com/ryans233/IrisPick/blob/main/docs/building.md" target="_blank" rel="noopener">
+            从源码构建
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer__grid">
+      <div class="footer__brand">
+        <a class="brand" href="#top" aria-label="IrisPick 首页">
+          <img src="assets/img/irispick-icon-64.png" alt="" width="34" height="34">
+          <span>IrisPick</span>
+        </a>
+        <p>HDR→SDR 实时可调的本地截图工作台。<br>高自由度设置 · 快速响应 · 低资源占用。</p>
+      </div>
+      <nav class="footer__col" aria-label="产品">
+        <h3>产品</h3>
+        <a href="#features">功能</a>
+        <a href="#hdr">HDR</a>
+        <a href="#privacy">隐私</a>
+        <a href="#download">下载</a>
+      </nav>
+      <nav class="footer__col" aria-label="文档">
+        <h3>文档</h3>
+        <a href="https://github.com/ryans233/IrisPick/blob/main/docs/usage.md" target="_blank" rel="noopener">使用说明</a>
+        <a href="https://github.com/ryans233/IrisPick/blob/main/docs/settings.md" target="_blank" rel="noopener">设置</a>
+        <a href="https://github.com/ryans233/IrisPick/blob/main/docs/building.md" target="_blank" rel="noopener">构建</a>
+        <a href="https://github.com/ryans233/IrisPick/blob/main/docs/faq.md" target="_blank" rel="noopener">常见问题</a>
+        <a href="https://github.com/ryans233/IrisPick/blob/main/docs/architecture.md" target="_blank" rel="noopener">架构</a>
+      </nav>
+      <nav class="footer__col" aria-label="项目">
+        <h3>项目</h3>
+        <a href="https://github.com/ryans233/IrisPick" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/ryans233/IrisPick/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/ryans233/IrisPick/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+        <a href="https://github.com/ryans233/IrisPick/blob/main/CREDIT.md" target="_blank" rel="noopener">Credits</a>
+        <a href="en/index.html" lang="en" hreflang="en">English</a>
+      </nav>
+    </div>
+    <div class="container footer__bottom">
+      <span>© <span data-year>2026</span> IrisPick · MIT License</span>
+      <span>本地运行 · 无账号 · 无遥测</span>
+    </div>
+  </footer>
+</body>
+</html>
